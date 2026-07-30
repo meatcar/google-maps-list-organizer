@@ -54,7 +54,7 @@ Uses Chrome's remote debugging protocol (CDP) — `pnpm run launch-chrome` opens
 - Adds to dest list, removes from source list in two separate picker interactions
 - Detects permanently closed places and removes them from all lists
 - Transfers notes to the new list entry
-- Resume support via `tmp/progress.json`, keyed by name+address (stable across re-extractions)
+- Resume support via `tmp/progress.json`, keyed by normalized name + rounded coordinates (keeps same-name branches distinct when addresses are missing)
 - Previously failed places skipped by default; `--retry` flag to attempt them again
 - Per-place failure screenshots saved to `tmp/screenshots/`
 - `--limit=N` and `--dry-run` flags for safe testing

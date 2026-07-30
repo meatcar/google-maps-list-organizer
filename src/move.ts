@@ -1,22 +1,25 @@
 import * as fs from 'fs';
-import { chromium, Page } from 'playwright';
+import { chromium, Locator, Page } from 'playwright';
 import { config, destSlug } from './config';
 import { SavedPlace } from './types';
+import {
+  coordinateDistanceSquared,
+  extractMapsCoordinates,
+  listNamesEqual,
+  parseMoveOptions,
+  placeKey,
+  removeFailedPlace,
+} from './move-support';
 
 const PROGRESS_FILE = 'tmp/progress.json';
 const FAILED_FILE = 'tmp/failed.json';
 const PAUSE_MS = 2000;
 const BETWEEN_PLACES_MS = () => 3000 + Math.random() * 2000; // 3–5s between places
 
-// CLI flags: --limit=N to process only N places, --dry-run to navigate without clicking, --retry to retry failed places
-const args = process.argv.slice(2);
-const limit = parseInt(args.find(a => a.startsWith('--limit='))?.split('=')[1] ?? 'Infinity');
-const dryRun = args.includes('--dry-run');
-const retryFailed = args.includes('--retry');
-
-function placeKey(p: SavedPlace): string {
-  return `${p.name}|||${p.address}`;
-}
+// CLI flags: --input=PATH to use a reviewed place file, --limit=N to process only N places,
+// --dry-run to navigate without clicking, --retry to retry failed places.
+const defaultInputFile = `tmp/${destSlug}-places.json`;
+const { inputFile, limit, dryRun, retryFailed } = parseMoveOptions(process.argv.slice(2), defaultInputFile);
 
 function loadProgress(): Set<string> {
   if (!fs.existsSync(PROGRESS_FILE)) return new Set();
@@ -36,6 +39,42 @@ function loadFailed(): Set<string> {
 
 function saveFailed(failed: SavedPlace[]) {
   fs.writeFileSync(FAILED_FILE, JSON.stringify(failed, null, 2));
+}
+
+async function findListItemByName(listItems: Locator, name: string): Promise<Locator | null> {
+  const count = await listItems.count();
+  for (let index = 0; index < count; index++) {
+    const item = listItems.nth(index);
+    const label = await item.locator('.mLuXec').textContent().catch(() => null);
+    if (label && listNamesEqual(label, name)) return item;
+  }
+  return null;
+}
+
+async function findClosestResultByCoordinates(
+  resultsList: Locator,
+  target: SavedPlace['coordinates'],
+): Promise<Locator | null> {
+  let closest: Locator | null = null;
+  let closestDistance = Infinity;
+  const count = await resultsList.count();
+
+  for (let index = 0; index < count; index++) {
+    const result = resultsList.nth(index);
+    const href = await result.locator('a[href*="/maps/place/"]').first().getAttribute('href').catch(() => null);
+    const coordinates = href ? extractMapsCoordinates(href) : null;
+    if (!coordinates) continue;
+
+    const distance = coordinateDistanceSquared(coordinates, target);
+    if (distance < closestDistance) {
+      closest = result;
+      closestDistance = distance;
+    }
+  }
+
+  // Roughly 100 m at Toronto's latitude. Saved-place links normally match exactly,
+  // while the threshold tolerates small coordinate changes in Google's result data.
+  return closestDistance <= 0.001 ** 2 ? closest : null;
 }
 
 async function removeFromAllLists(page: Page): Promise<void> {
@@ -61,25 +100,31 @@ async function movePlaceToList(page: Page, place: SavedPlace): Promise<boolean> 
 
   // If the search returned multiple results, find and click the saved one
   const saveBtn = page.locator('button[data-value^="Saved"]');
-  if (!await saveBtn.isVisible().catch(() => false)) {
-    // Single wrong result (e.g. different city) — unsaved button present, bail fast
-    const unsavedBtn = page.locator('button[data-value="Save"]');
-    if (await unsavedBtn.isVisible().catch(() => false)) {
-      console.log(`  ✗ Place not saved in source list (wrong search result) — skipping`);
-      return false;
-    }
-
+  if (!await saveBtn.first().isVisible().catch(() => false)) {
     const resultsList = page.locator('div[role="article"]');
+    await resultsList.first().waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
     const resultsCount = await resultsList.count().catch(() => 0);
+
     if (resultsCount > 0) {
-      // Find the article containing "Saved in Want to go"
+      // Saved badges disappear from result cards intermittently. Prefer the result
+      // whose Maps link coordinates match the coordinates captured during extraction.
+      const coordinateMatch = await findClosestResultByCoordinates(resultsList, place.coordinates);
       const savedArticle = resultsList.filter({ hasText: `Saved in ${config.sourceList}` }).first();
-      if (await savedArticle.isVisible().catch(() => false)) {
-        await savedArticle.click();
-        await page.waitForTimeout(PAUSE_MS);
-      } else {
-        // No result is saved in our source list — place may have been deleted/renamed
-        console.log(`  ✗ No result found with "Saved in ${config.sourceList}" — skipping`);
+      const result = coordinateMatch
+        ?? (await savedArticle.isVisible().catch(() => false) ? savedArticle : null);
+
+      if (!result) {
+        console.log(`  ✗ No search result matched the saved coordinates — skipping`);
+        return false;
+      }
+
+      await result.click();
+      await page.waitForTimeout(PAUSE_MS);
+    } else {
+      // Single wrong result (e.g. different city) — unsaved button present, bail fast.
+      const unsavedBtn = page.locator('button[data-value="Save"]').first();
+      if (await unsavedBtn.isVisible().catch(() => false)) {
+        console.log(`  ✗ Place not saved in source list (wrong search result) — skipping`);
         return false;
       }
     }
@@ -113,17 +158,23 @@ async function movePlaceToList(page: Page, place: SavedPlace): Promise<boolean> 
     return false;
   }
 
-  const destItem = listItems.filter({ hasText: config.destList }).first();
-  if (!await destItem.isVisible().catch(() => false)) {
+  const destItem = await findListItemByName(listItems, config.destList);
+  if (!destItem || !await destItem.isVisible().catch(() => false)) {
     console.log(`  ✗ "${config.destList}" not found in list picker`);
+    await page.keyboard.press('Escape');
+    return false;
+  }
+
+  const sourceItem0 = await findListItemByName(listItems, config.sourceList);
+  if (!sourceItem0 || !await sourceItem0.isVisible().catch(() => false)) {
+    console.log(`  ✗ Source list "${config.sourceList}" not found in list picker`);
     await page.keyboard.press('Escape');
     return false;
   }
 
   // Check current state
   const destChecked = await destItem.getAttribute('aria-checked');
-  const sourceItem0 = listItems.filter({ hasText: config.sourceList }).first();
-  const sourceChecked0 = await sourceItem0.getAttribute('aria-checked').catch(() => 'false');
+  const sourceChecked0 = await sourceItem0.getAttribute('aria-checked');
 
   // Already fully moved — close picker and count as success (will be added to progress)
   if (destChecked === 'true' && sourceChecked0 !== 'true') {
@@ -161,14 +212,42 @@ async function movePlaceToList(page: Page, place: SavedPlace): Promise<boolean> 
     return false;
   }
 
-  const sourceItem = listItems2.filter({ hasText: config.sourceList }).first();
-  const sourceChecked = await sourceItem.getAttribute('aria-checked').catch(() => 'false');
+  const sourceItem = await findListItemByName(listItems2, config.sourceList);
+  if (!sourceItem || !await sourceItem.isVisible().catch(() => false)) {
+    console.log(`  ✗ Source list "${config.sourceList}" not found after adding destination`);
+    await page.keyboard.press('Escape');
+    return false;
+  }
+
+  const sourceChecked = await sourceItem.getAttribute('aria-checked');
   if (sourceChecked === 'true') {
     await sourceItem.click();
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(PAUSE_MS);
   }
 
   await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+
+  // Re-open the picker and verify the final state before recording progress.
+  const verifySaveBtn = page.locator('button[data-value^="Saved"]').first();
+  if (!await verifySaveBtn.isVisible().catch(() => false)) {
+    console.log(`  ✗ Could not verify final list membership`);
+    return false;
+  }
+  await verifySaveBtn.click();
+  await page.waitForTimeout(PAUSE_MS);
+
+  const verifyItems = page.locator('div[role="menuitemradio"]');
+  const verifyDestItem = await findListItemByName(verifyItems, config.destList);
+  const verifySourceItem = await findListItemByName(verifyItems, config.sourceList);
+  const finalDestChecked = await verifyDestItem?.getAttribute('aria-checked');
+  const finalSourceChecked = await verifySourceItem?.getAttribute('aria-checked');
+  await page.keyboard.press('Escape');
+
+  if (finalDestChecked !== 'true' || finalSourceChecked === 'true') {
+    console.log(`  ✗ Move verification failed (destination=${finalDestChecked}, source=${finalSourceChecked})`);
+    return false;
+  }
 
   // Write note to the dest list entry if one exists
   // The textarea with aria-label="Add note" appears under the dest list row;
@@ -189,8 +268,9 @@ async function movePlaceToList(page: Page, place: SavedPlace): Promise<boolean> 
 
 async function main() {
   const destPlaces: SavedPlace[] = JSON.parse(
-    fs.readFileSync(`tmp/${destSlug}-places.json`, 'utf-8')
+    fs.readFileSync(inputFile, 'utf-8')
   );
+  console.log(`Input: ${inputFile}`);
 
   const done = loadProgress();
   const previouslyFailed = retryFailed ? new Set<string>() : loadFailed();
@@ -216,23 +296,27 @@ async function main() {
   const page = context.pages()[0] ?? await context.newPage();
 
   let moved = 0;
-  // When retrying, start with the full prior failed list so unretried failures are preserved
-  const failedPlaces: SavedPlace[] = retryFailed && fs.existsSync(FAILED_FILE)
+  // When retrying, start with the full prior failed list so unretried failures are preserved.
+  let failedPlaces: SavedPlace[] = retryFailed && fs.existsSync(FAILED_FILE)
     ? JSON.parse(fs.readFileSync(FAILED_FILE, 'utf-8'))
     : [];
 
-  for (const place of remaining) {
-    process.stdout.write(`[${moved + failedPlaces.length + 1}/${remaining.length}] "${place.name}" ... `);
+  for (const [index, place] of remaining.entries()) {
+    process.stdout.write(`[${index + 1}/${remaining.length}] "${place.name}" ... `);
     const ok = await movePlaceToList(page, place);
     if (ok) {
       if (!dryRun) {
         done.add(placeKey(place));
         saveProgress(done);
+        failedPlaces = removeFailedPlace(failedPlaces, place);
+        saveFailed(failedPlaces);
       }
       moved++;
       console.log('✓');
     } else {
-      failedPlaces.push(place);
+      if (!failedPlaces.some(failed => placeKey(failed) === placeKey(place))) {
+        failedPlaces.push(place);
+      }
       saveFailed(failedPlaces);
     }
     await page.waitForTimeout(BETWEEN_PLACES_MS());

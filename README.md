@@ -50,13 +50,14 @@ Navigates to your source list, captures all places via the internal API, and wri
 ```bash
 pnpm move
 ```
-Moves each matching place from the source list to the destination list via the Maps UI. Progress is saved to `tmp/progress.json` after each move — safe to interrupt and resume. Failed places are written to `tmp/failed.json`.
+Moves each matching place from the source list to the destination list via the Maps UI. Progress is saved to `tmp/progress.json` after each move — safe to interrupt and resume. Resume keys use the normalized place name plus rounded coordinates, so separate branches remain distinct even when Google omits their addresses. Failed places are written to `tmp/failed.json`.
 
 **Options:**
 ```bash
-pnpm move --limit=5      # process only 5 places (for testing)
-pnpm move --dry-run      # navigate without making changes
-pnpm move --retry        # retry previously failed places (skipped by default)
+pnpm move --limit=5                         # process only 5 places (for testing)
+pnpm move --dry-run                         # navigate without making changes
+pnpm move --retry                           # retry previously failed places (skipped by default)
+pnpm move --input=tmp/reviewed-places.json  # use a manually reviewed/filtered input file
 ```
 
 **Switching to a new city?** Update `config.local.json`, then clear progress before re-running:

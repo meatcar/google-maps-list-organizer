@@ -12,6 +12,7 @@ pnpm extract              # fetch all places → tmp/places.json + tmp/{dest-lis
 pnpm move                 # move matching places to dest list
 pnpm move --limit=N       # test with N places
 pnpm move --dry-run       # navigate only, no changes
+pnpm move --input=PATH    # move from a reviewed/filtered places file
 pnpm run typecheck        # type-check without running
 pnpm run launch-chrome          # visible Chrome with CDP (for login/debugging)
 pnpm run launch-chrome-headless # headless Chrome with CDP (no focus stealing)
