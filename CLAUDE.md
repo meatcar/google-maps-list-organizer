@@ -13,7 +13,10 @@ pnpm move                 # move matching places to dest list
 pnpm move --limit=N       # test with N places
 pnpm move --dry-run       # navigate only, no changes
 pnpm run typecheck        # type-check without running
-pnpm run launch-chrome    # open Chrome with CDP debug port (must quit Chrome first)
+pnpm run launch-chrome          # visible Chrome with CDP (for login/debugging)
+pnpm run launch-chrome-headless # headless Chrome with CDP (no focus stealing)
+pnpm run stop-chrome            # stop either managed Chrome mode
+pnpm run chrome-status          # show managed Chrome/CDP status
 ```
 
 ## Source files

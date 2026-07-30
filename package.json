@@ -9,7 +9,11 @@
     "dev": "node --watch --import tsx/esm src/extract.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test src/*.test.ts",
-    "launch-chrome": "'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' --remote-debugging-port=9222 --user-data-dir=.chrome-session --no-first-run &",
+    "launch-chrome": "tsx src/chrome.ts visible",
+    "launch-chrome-visible": "tsx src/chrome.ts visible",
+    "launch-chrome-headless": "tsx src/chrome.ts headless",
+    "stop-chrome": "tsx src/chrome.ts stop",
+    "chrome-status": "tsx src/chrome.ts status",
     "reset": "rm -f tmp/progress.json tmp/failed.json && echo 'Reset: progress and failed cleared. Ready for a new city run.'"
   },
   "engines": {

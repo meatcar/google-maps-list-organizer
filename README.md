@@ -31,9 +31,10 @@ gitignored, so your personal settings stay out of commits.
 
 **Step 1 — Launch Chrome with remote debugging:**
 ```bash
-pnpm run launch-chrome
+pnpm run launch-chrome          # visible, for initial Google login
+pnpm run launch-chrome-headless # no window or focus stealing, after login
 ```
-Chrome must be fully quit first. Sign into Google Maps in the window that opens — session is saved to `.chrome-session/` for future runs.
+Both modes use the same session in `.chrome-session/` and cannot run simultaneously. Use `pnpm run stop-chrome` before switching modes and `pnpm run chrome-status` to check the current process. Sign into Google Maps in visible mode once; later runs can use headless mode.
 
 **Step 2 — Create your destination list** manually in Google Maps (e.g. "Tokyo WTG").
 
