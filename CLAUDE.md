@@ -20,7 +20,8 @@ pnpm run launch-chrome    # open Chrome with CDP debug port (must quit Chrome fi
 
 - `src/extract.ts` — navigates to source list, intercepts `getlist` API request, paginates via cursor token, filters by bounding box, writes `tmp/places.json` + `tmp/{dest-list}-places.json`
 - `src/move.ts` — reads `tmp/{dest-list}-places.json`, moves each place via Maps UI with resume/progress support
-- `src/config.ts` — all user-configurable values (list names, bounding box, page size)
+- `src/config.ts` — config defaults, `BOUNDS` presets, and the `config.local.json` loader
+- `config.local.json` — gitignored personal overrides (list names, bounding box, page size)
 - `src/types.ts` — `SavedPlace` interface
 
 ## Key technical decisions

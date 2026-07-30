@@ -21,7 +21,11 @@ Bulk-move saved places between Google Maps lists by city.
 
 ```bash
 pnpm install
+cp config.local.example.json config.local.json
 ```
+
+Then edit `config.local.json` with your list names and bounds. The file is
+gitignored, so your personal settings stay out of commits.
 
 ## Usage
 
@@ -54,22 +58,30 @@ pnpm move --dry-run      # navigate without making changes
 pnpm move --retry        # retry previously failed places (skipped by default)
 ```
 
-**Switching to a new city?** Update `src/config.ts`, then clear progress before re-running:
+**Switching to a new city?** Update `config.local.json`, then clear progress before re-running:
 ```bash
 pnpm reset
 ```
 
 ## Configuration
 
-Edit `src/config.ts`:
+Edit `config.local.json` (gitignored — copy it from `config.local.example.json`):
 
-```ts
-export const config = {
-  sourceList: 'Want to go',       // your source list name
-  destList: 'Tokyo WTG',          // destination list (must exist in Maps)
-  bounds: BOUNDS.tokyo,           // or set custom: { latMin, latMax, lngMin, lngMax }
-  pageSize: 500,
-};
+```json
+{
+  "sourceList": "Want to go",
+  "destList": "Tokyo WTG",
+  "bounds": "tokyo",
+  "pageSize": 500
+}
+```
+
+Every key is optional; anything you omit falls back to the defaults in
+`src/config.ts`. `bounds` accepts either a preset name from `BOUNDS` or an
+inline object:
+
+```json
+{ "bounds": { "latMin": 35.55, "latMax": 35.82, "lngMin": 139.60, "lngMax": 139.92 } }
 ```
 
 Built-in presets are in `BOUNDS` — pick one or define your own. Visualize any bounding box at [bboxfinder.com](http://bboxfinder.com).

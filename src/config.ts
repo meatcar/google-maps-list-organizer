@@ -1,3 +1,8 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { Bounds, Config } from './config-types';
+import { LOCAL_CONFIG_FILE, parseLocalConfig } from './config-support';
+
 // Visualize any bounding box at: http://bboxfinder.com/#latMin,lngMin,latMax,lngMax
 // To add a new city: find its lat/lng extents on the map, verify at bboxfinder, add an entry here.
 export const BOUNDS = {
@@ -14,20 +19,33 @@ export const BOUNDS = {
   hong_kong: { latMin: 22.15, latMax: 22.50, lngMin: 113.82, lngMax: 114.44 }, // http://bboxfinder.com/#22.15,113.82,22.50,114.44
 };
 
-export const config = {
-  // Name of the list you're moving places FROM — must match exactly as it appears in Google Maps.
+export type { Bounds, Config };
+
+const defaults: Config = {
   sourceList: 'Want to go',
-
-  // Name of the list you're moving places TO — must be created manually in Google Maps first.
   destList: 'Japan WTG',
-
-  // Bounding box for filtering places by location. Pick a preset from BOUNDS above,
-  // or define your own: { latMin, latMax, lngMin, lngMax }.
   bounds: BOUNDS.japan,
-
-  // Number of places fetched per API page. 500 is the Maps maximum — no need to change this default value.
   pageSize: 500,
 };
+
+// Personal settings live in config.local.json, which is gitignored. Copy
+// config.local.example.json to config.local.json and edit it there so your
+// list names and bounds never show up in `git status`.
+function loadLocalConfig(): Partial<Config> {
+  const file = path.join(process.cwd(), LOCAL_CONFIG_FILE);
+  if (!fs.existsSync(file)) return {};
+
+  let raw: unknown;
+  try {
+    raw = JSON.parse(fs.readFileSync(file, 'utf-8'));
+  } catch (error) {
+    throw new Error(`${LOCAL_CONFIG_FILE}: invalid JSON — ${error instanceof Error ? error.message : error}`);
+  }
+
+  return parseLocalConfig(raw, BOUNDS);
+}
+
+export const config: Config = { ...defaults, ...loadLocalConfig() };
 
 // Derived from destList for use as a filename slug — e.g. "Hong Kong WTG" → "hong-kong-wtg"
 export const destSlug = config.destList.toLowerCase().replace(/\s+/g, '-');

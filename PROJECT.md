@@ -19,7 +19,7 @@ Each place entry contains:
 The API returns 500 places per page. Each response includes a next-page cursor at `data[1]` (standard base64, converted to URL-safe base64 for the `!5B` parameter). Pagination stops when no cursor is returned.
 
 ### City Filtering
-Places are filtered using a lat/lng bounding box defined in `config.ts`. No geocoding API needed — coordinates come directly from the `getlist` response.
+Places are filtered using a lat/lng bounding box defined in `config.ts` (overridable per-checkout via the gitignored `config.local.json`). No geocoding API needed — coordinates come directly from the `getlist` response.
 
 ### Move Automation
 `pnpm move` reads `tmp/{dest-list}-places.json` and for each place:
