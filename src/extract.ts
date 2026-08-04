@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { chromium, Page } from "playwright";
+import { CDP_ENDPOINT } from "./chrome-support";
 import { config, destSlug } from "./config";
 import { SavedPlace } from "./types";
 
@@ -8,8 +9,52 @@ function isInBounds(lat: number, lng: number): boolean {
 	return lat >= latMin && lat <= latMax && lng >= lngMin && lng <= lngMax;
 }
 
+function readJsonFile<T>(path: string): T {
+	try {
+		return JSON.parse(fs.readFileSync(path, "utf-8")) as T;
+	} catch (err) {
+		throw new Error(
+			`Could not read ${path}: ${err instanceof Error ? err.message : err}`,
+		);
+	}
+}
+
+/**
+ * Parse a `getlist` response body.
+ *
+ * Google prefixes these with the `)]}'` anti-JSON-hijacking guard. A rotated
+ * session token or an interstitial makes the endpoint return HTML instead, so
+ * report that rather than surfacing a bare SyntaxError mid-pagination.
+ */
+function parseGetlistResponse(responseText: string): unknown {
+	try {
+		return JSON.parse(responseText.replace(/^\)\]\}'/, "").trim());
+	} catch {
+		throw new Error(
+			`getlist did not return JSON (got ${responseText.slice(0, 80).trim()}...). ` +
+				`The session token may have rotated — re-run \`pnpm extract\`.`,
+		);
+	}
+}
+
+/**
+ * Convert a getlist id to the unsigned decimal form Maps expects in `?cid=`.
+ *
+ * The payload encodes these as signed 64-bit values in a string, so negative
+ * ones must be wrapped back into unsigned range before use.
+ */
+function toUnsignedId(raw: unknown): string | undefined {
+	if (typeof raw !== "string" || !/^-?\d+$/.test(raw)) return undefined;
+	const value = BigInt(raw);
+	const unsigned = value < 0n ? value + (1n << 64n) : value;
+	return unsigned.toString();
+}
+
 function parsePlaces(responseText: string): SavedPlace[] {
-	const data = JSON.parse(responseText.replace(/^\)\]\}'/, "").trim());
+	// Positional payload: entries live at [0][8]. Each field is validated below.
+	const data = parseGetlistResponse(responseText) as
+		| { [0]?: { [8]?: unknown[] } }
+		| undefined;
 	const entries: unknown[] = data?.[0]?.[8] ?? [];
 	const places: SavedPlace[] = [];
 
@@ -20,8 +65,14 @@ function parsePlaces(responseText: string): SavedPlace[] {
 
 		const name: string = entry[2] ?? inner[1] ?? "";
 		const note: string = entry[3] ?? "";
-		const address: string = inner[2] ?? "";
+		// inner[4] is the postal address; inner[2] is a different (usually empty) field.
+		const address: string = inner[4] ?? "";
 		const coords = inner[5];
+
+		// inner[6] is a [signed, signed] int64 pair; the second element is the CID,
+		// which Maps accepts as `?cid=` and which survives a place being renamed.
+		const idPair = inner[6];
+		const cid = Array.isArray(idPair) ? toUnsignedId(idPair[1]) : undefined;
 
 		if (!Array.isArray(coords) || coords.length < 4) continue;
 		const lat: number = coords[2];
@@ -32,6 +83,7 @@ function parsePlaces(responseText: string): SavedPlace[] {
 			name,
 			note,
 			address,
+			...(cid ? { cid } : {}),
 			url: `https://www.google.com/maps/search/${encodeURIComponent(name)}/@${lat},${lng},18z`,
 			coordinates: { lat, lng },
 		});
@@ -41,7 +93,10 @@ function parsePlaces(responseText: string): SavedPlace[] {
 }
 
 function extractNextCursor(responseText: string): string | null {
-	const data = JSON.parse(responseText.replace(/^\)\]\}'/, "").trim());
+	// The next-page cursor lives at [1] when more pages remain.
+	const data = parseGetlistResponse(responseText) as
+		| { [1]?: unknown }
+		| undefined;
 	const cursor = data?.[1];
 	return typeof cursor === "string" && cursor.length > 10 ? cursor : null;
 }
@@ -77,14 +132,12 @@ async function main() {
 		console.warn("");
 	}
 
-	const browser = await chromium
-		.connectOverCDP("http://127.0.0.1:9222")
-		.catch(() => {
-			console.error(
-				"Could not connect to Chrome. Run `pnpm run launch-chrome` first, then try again.",
-			);
-			process.exit(1);
-		});
+	const browser = await chromium.connectOverCDP(CDP_ENDPOINT).catch(() => {
+		console.error(
+			"Could not connect to Chrome. Run `pnpm run launch-chrome` first, then try again.",
+		);
+		process.exit(1);
+	});
 	const context = browser.contexts()[0];
 	const page = context.pages()[0] ?? (await context.newPage());
 
@@ -104,7 +157,10 @@ async function main() {
 	await page.waitForTimeout(2000);
 	await page.getByRole("button", { name: "Saved" }).click();
 	await page.waitForTimeout(2000);
-	await page.getByText(config.sourceList, { exact: false }).first().click();
+	// Must be an exact match: a substring match picks the destination list when it
+	// is named after the source (e.g. source "Good Food", dest "Good Food YYZ"),
+	// which silently extracts already-moved places.
+	await page.getByText(config.sourceList, { exact: true }).first().click();
 	await page.waitForTimeout(3000);
 
 	await page.waitForTimeout(2000);
@@ -160,11 +216,27 @@ async function main() {
 	);
 
 	fs.mkdirSync("tmp", { recursive: true });
+
+	// Overwriting a much larger previous extraction usually means the wrong list
+	// was scraped, which would silently destroy the run's input file.
+	const destFile = `tmp/${destSlug}-places.json`;
+	if (fs.existsSync(destFile)) {
+		const previous = readJsonFile<SavedPlace[]>(destFile);
+		if (destPlaces.length < previous.length / 2) {
+			const backup = `${destFile}.bak`;
+			fs.copyFileSync(destFile, backup);
+			console.warn(
+				`\n⚠  Extracted ${destPlaces.length} places, but ${destFile} had ${previous.length}.`,
+			);
+			console.warn(`   Previous file backed up to ${backup}.`);
+			console.warn(
+				`   If you expected more, check that "${config.sourceList}" is the right list.`,
+			);
+		}
+	}
+
 	fs.writeFileSync("tmp/places.json", JSON.stringify(uniquePlaces, null, 2));
-	fs.writeFileSync(
-		`tmp/${destSlug}-places.json`,
-		JSON.stringify(destPlaces, null, 2),
-	);
+	fs.writeFileSync(destFile, JSON.stringify(destPlaces, null, 2));
 
 	console.log(`\nTotal: ${uniquePlaces.length} places`);
 	console.log(`${config.destList}: ${destPlaces.length} places`);
