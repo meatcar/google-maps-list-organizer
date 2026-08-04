@@ -5,6 +5,7 @@ export interface MoveOptions {
 	limit: number;
 	dryRun: boolean;
 	retryFailed: boolean;
+	notesOnly: boolean;
 }
 
 /**
@@ -19,6 +20,44 @@ export function placeKey(place: SavedPlace): string {
 	const name = place.name.normalize("NFC").trim();
 	const { lat, lng } = place.coordinates;
 	return `${name}|||${lat.toFixed(6)},${lng.toFixed(6)}`;
+}
+
+/**
+ * Ordered search URLs to try for a saved place.
+ *
+ * 1. `?cid=` — Google's own id for the place. Lands directly on the card and
+ *    keeps working after a place is renamed, so it is tried first whenever the
+ *    getlist entry carried one.
+ * 2. The name search recorded at extraction time.
+ * 3. `name near lat,lng`, which pins the query to the saved location. A plain
+ *    name search resolves the wrong place for generic names — "Pomona"
+ *    redirects to Pomona, CA no matter which viewport the `@` segment asks for.
+ * 4. A bare `lat,lng` search, which drops a raw pin. This only finds the saved
+ *    entry when it is itself a coordinate pin rather than a named POI.
+ */
+export function placeSearchUrls(place: SavedPlace): string[] {
+	const { lat, lng } = place.coordinates;
+	return [
+		...(place.cid ? [`https://www.google.com/maps?cid=${place.cid}`] : []),
+		place.url,
+		`https://www.google.com/maps/search/${encodeURIComponent(`${place.name} near ${lat},${lng}`)}/@${lat},${lng},17z`,
+		`https://www.google.com/maps/search/${lat},${lng}/@${lat},${lng},18z`,
+	];
+}
+
+/**
+ * Normalize a place name for matching against a rendered list row.
+ *
+ * Google stores curly apostrophes in the getlist payload but renders straight
+ * ones in the list view, so a literal comparison silently misses those rows.
+ */
+export function normalizePlaceName(name: string): string {
+	return name
+		.normalize("NFC")
+		.replace(/[\u2018\u2019\u02bc]/g, "'")
+		.replace(/[\u201c\u201d]/g, '"')
+		.replace(/\s+/g, " ")
+		.trim();
 }
 
 export function listNamesEqual(actual: string, expected: string): boolean {
@@ -70,5 +109,6 @@ export function parseMoveOptions(
 		limit,
 		dryRun: args.includes("--dry-run"),
 		retryFailed: args.includes("--retry"),
+		notesOnly: args.includes("--notes-only"),
 	};
 }

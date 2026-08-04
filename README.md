@@ -52,11 +52,14 @@ pnpm move
 ```
 Moves each matching place from the source list to the destination list via the Maps UI. Progress is saved to `tmp/progress.json` after each move — safe to interrupt and resume. Resume keys use the normalized place name plus rounded coordinates, so separate branches remain distinct even when Google omits their addresses. Failed places are written to `tmp/failed.json`.
 
+Notes are written in a single pass over the destination list once the moves are done — that list view is the only place Maps lets you edit them.
+
 **Options:**
 ```bash
 pnpm move --limit=5                         # process only 5 places (for testing)
 pnpm move --dry-run                         # navigate without making changes
 pnpm move --retry                           # retry previously failed places (skipped by default)
+pnpm move --notes-only                      # only write notes, for places already moved
 pnpm move --input=tmp/reviewed-places.json  # use a manually reviewed/filtered input file
 ```
 

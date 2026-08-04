@@ -53,7 +53,7 @@ Uses Chrome's remote debugging protocol (CDP) — `pnpm run launch-chrome` opens
 - Navigates to each place, finds the correct result in multi-result pages
 - Adds to dest list, removes from source list in two separate picker interactions
 - Detects permanently closed places and removes them from all lists
-- Transfers notes to the new list entry
+- Writes notes in one pass over the destination list after the moves — the only view where Maps allows editing them; `--notes-only` runs that pass alone to backfill earlier runs
 - Resume support via `tmp/progress.json`, keyed by normalized name + rounded coordinates (keeps same-name branches distinct when addresses are missing)
 - Previously failed places skipped by default; `--retry` flag to attempt them again
 - Per-place failure screenshots saved to `tmp/screenshots/`

@@ -9,9 +9,10 @@ Playwright + TypeScript CLI that bulk-organizes Google Maps saved places by city
 ```bash
 pnpm install              # install deps
 pnpm extract              # fetch all places → tmp/places.json + tmp/{dest-list}-places.json
-pnpm move                 # move matching places to dest list
+pnpm move                 # move matching places to dest list, then write notes
 pnpm move --limit=N       # test with N places
 pnpm move --dry-run       # navigate only, no changes
+pnpm move --notes-only    # skip the moves, only write notes
 pnpm move --input=PATH    # move from a reviewed/filtered places file
 pnpm run typecheck        # type-check without running
 pnpm run launch-chrome          # visible Chrome with CDP (for login/debugging)
