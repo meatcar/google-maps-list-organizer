@@ -12,8 +12,11 @@ pnpm extract              # fetch all places → tmp/places.json + tmp/{dest-lis
 pnpm move                 # move matching places to dest list, then write notes
 pnpm move --limit=N       # test with N places
 pnpm move --dry-run       # navigate only, no changes
+pnpm move --retry         # retry previously failed places (skipped by default)
 pnpm move --notes-only    # skip the moves, only write notes
 pnpm move --input=PATH    # move from a reviewed/filtered places file
+pnpm test                 # run unit tests
+pnpm reset                # clear progress/failed before a new city run
 pnpm run typecheck        # type-check without running
 pnpm run launch-chrome          # visible Chrome with CDP (for login/debugging)
 pnpm run launch-chrome-headless # headless Chrome with CDP (no focus stealing)
