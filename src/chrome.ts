@@ -3,6 +3,7 @@ import * as path from "path";
 import { spawn, spawnSync } from "child_process";
 import {
 	buildChromeArgs,
+	CDP_ENDPOINT,
 	ChromeMode,
 	chromeExecutableCandidates,
 } from "./chrome-support";
@@ -13,7 +14,7 @@ const profilePath = path.join(rootDir, ".chrome-session");
 const pidFile = path.join(tmpDir, "chrome.pid");
 const legacyPidFile = "/tmp/google-maps-list-organizer-chromium.pid";
 const logFile = path.join(tmpDir, "chrome.log");
-const cdpUrl = "http://127.0.0.1:9222/json/version";
+const cdpUrl = `${CDP_ENDPOINT}/json/version`;
 
 function processIsRunning(pid: number): boolean {
 	try {

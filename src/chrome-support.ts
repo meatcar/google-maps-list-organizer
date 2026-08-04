@@ -1,9 +1,12 @@
 export type ChromeMode = "visible" | "headless";
 
+export const CDP_PORT = 9222;
+export const CDP_ENDPOINT = `http://127.0.0.1:${CDP_PORT}`;
+
 export function buildChromeArgs(
 	mode: ChromeMode,
 	profilePath: string,
-	port = 9222,
+	port = CDP_PORT,
 ): string[] {
 	const args = [
 		`--remote-debugging-port=${port}`,
